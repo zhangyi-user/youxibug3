@@ -214,14 +214,17 @@
                 return;
             }
 
+            if (gameState === 'gameover' || gameState === 'win') {
+                if (e.code === 'Space') {
+                    resetGame();
+                }
+                return;
+            }
+
             if (gameState === 'playing') {
                 if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
                     player.nextDirection = getDirectionFromKey(e.key);
                 }
-            }
-
-            if ((gameState === 'gameover' || gameState === 'win') && e.code === 'Space') {
-                resetGame();
             }
         }
 
@@ -282,7 +285,10 @@
                 direction: { x: -1, y: 0 },
                 patrolPath: [],
                 patrolIndex: 0,
-                speed: CONFIG.ENEMY_SPEED
+                speed: CONFIG.ENEMY_SPEED,
+                lastX: 0,
+                lastY: 0,
+                stuckFrames: 0
             };
         }
 
@@ -316,6 +322,7 @@
                 enemy.x = target.x;
                 enemy.y = target.y;
                 enemy.patrolIndex = (enemy.patrolIndex + 1) % enemy.patrolPath.length;
+                enemy.stuckFrames = 0;
                 
                 const nextTarget = enemy.patrolPath[enemy.patrolIndex];
                 const ndx = nextTarget.x - enemy.x;
@@ -326,37 +333,38 @@
                 } else {
                     enemy.direction = { x: 0, y: ndy > 0 ? 1 : -1 };
                 }
-                
-                if (Math.random() < 0.3) {
-                    const nearbyTiles = getNearbyPassableTiles(enemy.x, enemy.y);
-                    if (nearbyTiles.length > 0) {
-                        const randomTile = nearbyTiles[Math.floor(Math.random() * nearbyTiles.length)];
-                        enemy.x = randomTile.x * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
-                        enemy.y = randomTile.y * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
-                    }
-                }
             } else {
-                enemy.x += (dx / dist) * enemy.speed;
-                enemy.y += (dy / dist) * enemy.speed;
+                const moveX = (dx / dist) * enemy.speed;
+                const moveY = (dy / dist) * enemy.speed;
+                
+                const newX = enemy.x + moveX;
+                const newY = enemy.y + moveY;
+                
+                let moved = false;
+                
+                if (!checkWallCollision(newX, enemy.y, enemy.radius)) {
+                    enemy.x = newX;
+                    moved = true;
+                }
+                if (!checkWallCollision(enemy.x, newY, enemy.radius)) {
+                    enemy.y = newY;
+                    moved = true;
+                }
+                
+                if (!moved) {
+                    enemy.stuckFrames++;
+                    if (enemy.stuckFrames > 30) {
+                        enemy.x = enemy.patrolPath[0].x;
+                        enemy.y = enemy.patrolPath[0].y;
+                        enemy.patrolIndex = 0;
+                        enemy.stuckFrames = 0;
+                    }
+                } else {
+                    enemy.stuckFrames = 0;
+                }
             }
         }
         
-        function getNearbyPassableTiles(x, y) {
-            const tiles = [];
-            const col = Math.floor(x / CONFIG.TILE_SIZE);
-            const row = Math.floor(y / CONFIG.TILE_SIZE);
-            
-            const directions = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-            for (const [dx, dy] of directions) {
-                const newCol = col + dx;
-                const newRow = row + dy;
-                if (newRow >= 0 && newRow < maze.length && newCol >= 0 && newCol < maze[0].length && maze[newRow][newCol] === 0) {
-                    tiles.push({ x: newCol, y: newRow });
-                }
-            }
-            return tiles;
-        }
-
         // ==================== 碰撞检测 ====================
         function collectBeans() {
             for (const bean of beans) {
@@ -415,25 +423,15 @@
             document.getElementById('gameOverOverlay').classList.add('hidden');
             document.getElementById('winOverlay').classList.add('hidden');
             
-            updateScoreDisplay();
             score = 0;
+            updateScoreDisplay();
             
             spawnBeans();
             
-            if (gameState === 'gameover') {
-                const ghostPlayer = createPlayer();
-                ghostPlayer.x = player.x;
-                ghostPlayer.y = player.y;
-                ghostPlayer.radius = player.radius * 0.7;
-                player = ghostPlayer;
-                
-                const ghostEnemy = createEnemy();
-                enemies.push(ghostEnemy);
-            } else {
-                player = createPlayer();
-                enemies = [createEnemy()];
-                initEnemyPatrol();
-            }
+            player = createPlayer();
+            enemies = [];
+            enemies.push(createEnemy());
+            initEnemyPatrol();
             
             gameState = 'playing';
         }
