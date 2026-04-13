@@ -206,6 +206,10 @@
         }
 
         function handleInput(e) {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.key)) {
+                e.preventDefault();
+            }
+
             if (gameState === 'waiting') {
                 if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
                     startGame();
@@ -236,7 +240,7 @@
         }
 
         function movePlayer() {
-            if (!player) return;
+            if (!player || gameState !== 'playing') return;
 
             if (player.nextDirection && canMove(player.x, player.y, player.nextDirection)) {
                 player.direction = player.nextDirection;
@@ -303,7 +307,7 @@
         }
 
         function moveEnemyAI() {
-            if (!enemies[0]) return;
+            if (!enemies[0] || gameState !== 'playing') return;
             
             const enemy = enemies[0];
             const target = enemy.patrolPath[enemy.patrolIndex];
@@ -326,18 +330,20 @@
                 } else {
                     enemy.direction = { x: 0, y: ndy > 0 ? 1 : -1 };
                 }
-                
-                if (Math.random() < 0.3) {
-                    const nearbyTiles = getNearbyPassableTiles(enemy.x, enemy.y);
-                    if (nearbyTiles.length > 0) {
-                        const randomTile = nearbyTiles[Math.floor(Math.random() * nearbyTiles.length)];
-                        enemy.x = randomTile.x * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
-                        enemy.y = randomTile.y * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+            } else {
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    const moveX = (dx > 0 ? 1 : -1) * enemy.speed;
+                    const newX = enemy.x + moveX;
+                    if (!checkWallCollision(newX, enemy.y, enemy.radius)) {
+                        enemy.x = newX;
+                    }
+                } else {
+                    const moveY = (dy > 0 ? 1 : -1) * enemy.speed;
+                    const newY = enemy.y + moveY;
+                    if (!checkWallCollision(enemy.x, newY, enemy.radius)) {
+                        enemy.y = newY;
                     }
                 }
-            } else {
-                enemy.x += (dx / dist) * enemy.speed;
-                enemy.y += (dy / dist) * enemy.speed;
             }
         }
         
@@ -359,6 +365,8 @@
 
         // ==================== 碰撞检测 ====================
         function collectBeans() {
+            if (gameState !== 'playing') return;
+            
             for (const bean of beans) {
                 if (bean.collected) continue;
                 
@@ -412,28 +420,19 @@
         }
 
         function resetGame() {
+            if (gameState === 'playing') return;
+            
             document.getElementById('gameOverOverlay').classList.add('hidden');
             document.getElementById('winOverlay').classList.add('hidden');
             
-            updateScoreDisplay();
             score = 0;
+            updateScoreDisplay();
             
             spawnBeans();
             
-            if (gameState === 'gameover') {
-                const ghostPlayer = createPlayer();
-                ghostPlayer.x = player.x;
-                ghostPlayer.y = player.y;
-                ghostPlayer.radius = player.radius * 0.7;
-                player = ghostPlayer;
-                
-                const ghostEnemy = createEnemy();
-                enemies.push(ghostEnemy);
-            } else {
-                player = createPlayer();
-                enemies = [createEnemy()];
-                initEnemyPatrol();
-            }
+            player = createPlayer();
+            enemies = [createEnemy()];
+            initEnemyPatrol();
             
             gameState = 'playing';
         }
@@ -547,9 +546,6 @@
             document.addEventListener('keydown', (e) => {
                 keys[e.key] = true;
                 handleInput(e);
-                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.key)) {
-                    e.preventDefault();
-                }
             });
             
             document.addEventListener('keyup', (e) => {
