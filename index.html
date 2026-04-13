@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>吃糖豆 - 休闲小游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .game-title {
+            color: #e94560;
+            font-size: 2.5rem;
+            font-weight: bold;
+            text-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+            letter-spacing: 4px;
+        }
+
+        .score-display {
+            color: #fff;
+            font-size: 1.5rem;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 10px 30px;
+            border-radius: 25px;
+            border: 2px solid #e94560;
+        }
+
+        #gameCanvas {
+            border: 4px solid #e94560;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(233, 69, 96, 0.3);
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            z-index: 10;
+        }
+
+        .overlay.hidden {
+            display: none;
+        }
+
+        .overlay-title {
+            color: #e94560;
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            text-shadow: 0 0 15px rgba(233, 69, 96, 0.7);
+        }
+
+        .overlay-score {
+            color: #fff;
+            font-size: 1.5rem;
+            margin-bottom: 30px;
+        }
+
+        .overlay-hint {
+            color: #aaa;
+            font-size: 1rem;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="game-title">🍬 吃糖豆</div>
+        <div class="score-display">得分: <span id="scoreValue">0</span></div>
+        <div style="position: relative;">
+            <canvas id="gameCanvas"></canvas>
+            <div id="startOverlay" class="overlay">
+                <div class="overlay-title">🍬 吃糖豆</div>
+                <div class="overlay-hint">按任意方向键开始游戏</div>
+            </div>
+            <div id="gameOverOverlay" class="overlay hidden">
+                <div class="overlay-title">游戏结束</div>
+                <div class="overlay-score">最终得分: <span id="finalScore">0</span></div>
+                <div class="overlay-hint">按空格重新开始</div>
+            </div>
+            <div id="winOverlay" class="overlay hidden">
+                <div class="overlay-title">🎉 游戏胜利！</div>
+                <div class="overlay-score">最终得分: <span id="winScore">0</span></div>
+                <div class="overlay-hint">按空格重新开始</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 游戏配置 ====================
+        const CONFIG = {
+            TILE_SIZE: 30,
+            PLAYER_SPEED: 4,
+            ENEMY_SPEED: 2.5,
+            PLAYER_RADIUS: 12,
+            ENEMY_RADIUS: 14,
+            BEAN_RADIUS: 5,
+            COLORS: {
+                WALL: '#1e3a5f',
+                PATH: '#0a0a15',
+                PLAYER: '#ffd700',
+                ENEMY: '#ff4757',
+                BEAN: '#7bed9f'
+            }
+        };
+
+        // ==================== 游戏状态 ====================
+        let canvas, ctx;
+        let gameState = 'waiting'; // waiting, playing, gameover, win
+        let score = 0;
+        let maze = [];
+        let beans = [];
+        let player = null;
+        let enemies = [];
+        let keys = {};
+        let animationId = null;
+
+        // ==================== 迷宫生成模块 ====================
+        function generateMaze() {
+            const mazeLayout = [
+                [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+                [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1],
+                [1,0,1,1,1,1,0,1,0,1,0,1,0,1,1,1,1,1,0,1],
+                [1,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,1],
+                [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,0,0,1,0,1],
+                [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+                [1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1],
+                [1,0,1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1,0,1],
+                [1,0,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1,0,1],
+                [1,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,1],
+                [1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,0,1],
+                [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+                [1,0,1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1,0,1],
+                [1,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,1],
+                [1,0,0,0,1,1,1,1,0,1,0,1,1,1,1,1,0,0,0,1],
+                [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+            ];
+            return mazeLayout;
+        }
+
+        function initMaze() {
+            maze = generateMaze();
+            const canvasWidth = maze[0].length * CONFIG.TILE_SIZE;
+            const canvasHeight = maze.length * CONFIG.TILE_SIZE;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+        }
+
+        // ==================== 糖豆生成 ====================
+        function spawnBeans() {
+            beans = [];
+            for (let row = 0; row < maze.length; row++) {
+                for (let col = 0; col < maze[row].length; col++) {
+                    if (maze[row][col] === 0) {
+                        const x = col * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+                        const y = row * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+                        beans.push({ x, y, collected: false });
+                    }
+                }
+            }
+        }
+
+        // ==================== 玩家模块 ====================
+        function createPlayer() {
+            return {
+                x: CONFIG.TILE_SIZE * 1.5,
+                y: CONFIG.TILE_SIZE * 1.5,
+                radius: CONFIG.PLAYER_RADIUS,
+                direction: null,
+                nextDirection: null
+            };
+        }
+
+        function handleInput(e) {
+            if (gameState === 'waiting') {
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                    startGame();
+                    player.nextDirection = getDirectionFromKey(e.key);
+                }
+                return;
+            }
+
+            if (gameState === 'playing') {
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                    player.nextDirection = getDirectionFromKey(e.key);
+                }
+            }
+
+            if ((gameState === 'gameover' || gameState === 'win') && e.code === 'Space') {
+                resetGame();
+            }
+        }
+
+        function getDirectionFromKey(key) {
+            const directions = {
+                'ArrowUp': { x: 0, y: -1 },
+                'ArrowDown': { x: 0, y: 1 },
+                'ArrowLeft': { x: -1, y: 0 },
+                'ArrowRight': { x: 1, y: 0 }
+            };
+            return directions[key];
+        }
+
+        function movePlayer() {
+            if (!player) return;
+
+            if (player.nextDirection && canMove(player.x, player.y, player.nextDirection)) {
+                player.direction = player.nextDirection;
+                player.nextDirection = null;
+            }
+
+            if (player.direction && canMove(player.x, player.y, player.direction)) {
+                player.x += player.direction.x * CONFIG.PLAYER_SPEED;
+                player.y += player.direction.y * CONFIG.PLAYER_SPEED;
+            }
+        }
+
+        function canMove(x, y, direction) {
+            const newX = x + direction.x * CONFIG.PLAYER_SPEED;
+            const newY = y + direction.y * CONFIG.PLAYER_SPEED;
+            return !checkWallCollision(newX, newY, CONFIG.PLAYER_RADIUS);
+        }
+
+        function checkWallCollision(x, y, radius) {
+            const points = [
+                { x: x - radius, y: y },
+                { x: x + radius, y: y },
+                { x: x, y: y - radius },
+                { x: x, y: y + radius }
+            ];
+
+            for (const point of points) {
+                const col = Math.floor(point.x / CONFIG.TILE_SIZE);
+                const row = Math.floor(point.y / CONFIG.TILE_SIZE);
+                if (row < 0 || row >= maze.length || col < 0 || col >= maze[0].length || maze[row][col] === 1) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ==================== 敌人模块 ====================
+        function createEnemy() {
+            return {
+                x: (maze[0].length - 2) * CONFIG.TILE_SIZE,
+                y: (maze.length - 2) * CONFIG.TILE_SIZE,
+                radius: CONFIG.ENEMY_RADIUS,
+                direction: { x: -1, y: 0 },
+                patrolPath: [],
+                patrolIndex: 0,
+                speed: CONFIG.ENEMY_SPEED
+            };
+        }
+
+        function initEnemyPatrol() {
+            const patrolPoints = [
+                { col: 18, row: 13 },
+                { col: 1, row: 13 },
+                { col: 1, row: 5 },
+                { col: 18, row: 5 }
+            ];
+            enemies[0].patrolPath = patrolPoints.map(p => ({
+                x: p.col * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2,
+                y: p.row * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2
+            }));
+            enemies[0].patrolIndex = 0;
+            enemies[0].x = enemies[0].patrolPath[0].x;
+            enemies[0].y = enemies[0].patrolPath[0].y;
+        }
+
+        function moveEnemyAI() {
+            if (!enemies[0]) return;
+            
+            const enemy = enemies[0];
+            const target = enemy.patrolPath[enemy.patrolIndex];
+            
+            const dx = target.x - enemy.x;
+            const dy = target.y - enemy.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            if (dist < enemy.speed) {
+                enemy.x = target.x;
+                enemy.y = target.y;
+                enemy.patrolIndex = (enemy.patrolIndex + 1) % enemy.patrolPath.length;
+                
+                const nextTarget = enemy.patrolPath[enemy.patrolIndex];
+                const ndx = nextTarget.x - enemy.x;
+                const ndy = nextTarget.y - enemy.y;
+                
+                if (Math.abs(ndx) > Math.abs(ndy)) {
+                    enemy.direction = { x: ndx > 0 ? 1 : -1, y: 0 };
+                } else {
+                    enemy.direction = { x: 0, y: ndy > 0 ? 1 : -1 };
+                }
+                
+                if (Math.random() < 0.3) {
+                    const nearbyTiles = getNearbyPassableTiles(enemy.x, enemy.y);
+                    if (nearbyTiles.length > 0) {
+                        const randomTile = nearbyTiles[Math.floor(Math.random() * nearbyTiles.length)];
+                        enemy.x = randomTile.x * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+                        enemy.y = randomTile.y * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+                    }
+                }
+            } else {
+                enemy.x += (dx / dist) * enemy.speed;
+                enemy.y += (dy / dist) * enemy.speed;
+            }
+        }
+        
+        function getNearbyPassableTiles(x, y) {
+            const tiles = [];
+            const col = Math.floor(x / CONFIG.TILE_SIZE);
+            const row = Math.floor(y / CONFIG.TILE_SIZE);
+            
+            const directions = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+            for (const [dx, dy] of directions) {
+                const newCol = col + dx;
+                const newRow = row + dy;
+                if (newRow >= 0 && newRow < maze.length && newCol >= 0 && newCol < maze[0].length && maze[newRow][newCol] === 0) {
+                    tiles.push({ x: newCol, y: newRow });
+                }
+            }
+            return tiles;
+        }
+
+        // ==================== 碰撞检测 ====================
+        function collectBeans() {
+            for (const bean of beans) {
+                if (bean.collected) continue;
+                
+                const dx = player.x - bean.x;
+                const dy = player.y - bean.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < player.radius + CONFIG.BEAN_RADIUS) {
+                    bean.collected = true;
+                    score++;
+                    updateScoreDisplay();
+                }
+            }
+            
+            const remainingBeans = beans.filter(b => !b.collected).length;
+            if (remainingBeans === 0) {
+                gameWin();
+            }
+        }
+
+        function checkEnemyCollision() {
+            for (const enemy of enemies) {
+                const dx = player.x - enemy.x;
+                const dy = player.y - enemy.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < player.radius + enemy.radius - 5) {
+                    gameOver();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ==================== 游戏流程控制 ====================
+        function startGame() {
+            gameState = 'playing';
+            document.getElementById('startOverlay').classList.add('hidden');
+        }
+
+        function gameOver() {
+            gameState = 'gameover';
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('gameOverOverlay').classList.remove('hidden');
+        }
+
+        function gameWin() {
+            gameState = 'win';
+            document.getElementById('winScore').textContent = score;
+            document.getElementById('winOverlay').classList.remove('hidden');
+        }
+
+        function resetGame() {
+            document.getElementById('gameOverOverlay').classList.add('hidden');
+            document.getElementById('winOverlay').classList.add('hidden');
+            
+            updateScoreDisplay();
+            score = 0;
+            
+            spawnBeans();
+            
+            if (gameState === 'gameover') {
+                const ghostPlayer = createPlayer();
+                ghostPlayer.x = player.x;
+                ghostPlayer.y = player.y;
+                ghostPlayer.radius = player.radius * 0.7;
+                player = ghostPlayer;
+                
+                const ghostEnemy = createEnemy();
+                enemies.push(ghostEnemy);
+            } else {
+                player = createPlayer();
+                enemies = [createEnemy()];
+                initEnemyPatrol();
+            }
+            
+            gameState = 'playing';
+        }
+
+        function updateScoreDisplay() {
+            document.getElementById('scoreValue').textContent = score;
+        }
+
+        // ==================== 渲染模块 ====================
+        function render() {
+            ctx.fillStyle = CONFIG.COLORS.PATH;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let row = 0; row < maze.length; row++) {
+                for (let col = 0; col < maze[row].length; col++) {
+                    if (maze[row][col] === 1) {
+                        ctx.fillStyle = CONFIG.COLORS.WALL;
+                        ctx.fillRect(
+                            col * CONFIG.TILE_SIZE,
+                            row * CONFIG.TILE_SIZE,
+                            CONFIG.TILE_SIZE,
+                            CONFIG.TILE_SIZE
+                        );
+                        
+                        ctx.strokeStyle = '#2a4a6f';
+                        ctx.lineWidth = 1;
+                        ctx.strokeRect(
+                            col * CONFIG.TILE_SIZE + 2,
+                            row * CONFIG.TILE_SIZE + 2,
+                            CONFIG.TILE_SIZE - 4,
+                            CONFIG.TILE_SIZE - 4
+                        );
+                    }
+                }
+            }
+
+            for (const bean of beans) {
+                if (!bean.collected) {
+                    ctx.beginPath();
+                    ctx.arc(bean.x, bean.y, CONFIG.BEAN_RADIUS, 0, Math.PI * 2);
+                    ctx.fillStyle = CONFIG.COLORS.BEAN;
+                    ctx.fill();
+                    
+                    ctx.shadowColor = CONFIG.COLORS.BEAN;
+                    ctx.shadowBlur = 10;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            }
+
+            if (player) {
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+                ctx.fillStyle = CONFIG.COLORS.PLAYER;
+                ctx.fill();
+                
+                ctx.shadowColor = CONFIG.COLORS.PLAYER;
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            for (const enemy of enemies) {
+                ctx.beginPath();
+                ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+                ctx.fillStyle = CONFIG.COLORS.ENEMY;
+                ctx.fill();
+                
+                ctx.shadowColor = CONFIG.COLORS.ENEMY;
+                ctx.shadowBlur = 12;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(enemy.x - 4, enemy.y - 3, 4, 0, Math.PI * 2);
+                ctx.arc(enemy.x + 4, enemy.y - 3, 4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(enemy.x - 4, enemy.y - 3, 2, 0, Math.PI * 2);
+                ctx.arc(enemy.x + 4, enemy.y - 3, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function gameLoop() {
+            if (gameState === 'playing') {
+                movePlayer();
+                moveEnemyAI();
+                collectBeans();
+                checkEnemyCollision();
+            }
+            
+            render();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // ==================== 初始化 ====================
+        function init() {
+            canvas = document.getElementById('gameCanvas');
+            ctx = canvas.getContext('2d');
+            
+            initMaze();
+            spawnBeans();
+            player = createPlayer();
+            enemies = [createEnemy()];
+            initEnemyPatrol();
+            
+            document.addEventListener('keydown', (e) => {
+                keys[e.key] = true;
+                handleInput(e);
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.key)) {
+                    e.preventDefault();
+                }
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.key] = false;
+            });
+            
+            updateScoreDisplay();
+            gameLoop();
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
