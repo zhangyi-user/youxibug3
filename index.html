@@ -225,6 +225,8 @@
             }
         }
 
+        let isResetting = false;
+
         function getDirectionFromKey(key) {
             const directions = {
                 'ArrowUp': { x: 0, y: -1 },
@@ -287,76 +289,53 @@
         }
 
         function initEnemyPatrol() {
-            const patrolPoints = [
-                { col: 18, row: 13 },
-                { col: 1, row: 13 },
-                { col: 1, row: 5 },
-                { col: 18, row: 5 }
-            ];
-            enemies[0].patrolPath = patrolPoints.map(p => ({
-                x: p.col * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2,
-                y: p.row * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2
-            }));
-            enemies[0].patrolIndex = 0;
-            enemies[0].x = enemies[0].patrolPath[0].x;
-            enemies[0].y = enemies[0].patrolPath[0].y;
+            enemies[0].x = 18 * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+            enemies[0].y = 13 * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+            enemies[0].direction = { x: -1, y: 0 };
         }
 
         function moveEnemyAI() {
             if (!enemies[0]) return;
-            
+
             const enemy = enemies[0];
-            const target = enemy.patrolPath[enemy.patrolIndex];
-            
-            const dx = target.x - enemy.x;
-            const dy = target.y - enemy.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            
-            if (dist < enemy.speed) {
-                enemy.x = target.x;
-                enemy.y = target.y;
-                enemy.patrolIndex = (enemy.patrolIndex + 1) % enemy.patrolPath.length;
-                
-                const nextTarget = enemy.patrolPath[enemy.patrolIndex];
-                const ndx = nextTarget.x - enemy.x;
-                const ndy = nextTarget.y - enemy.y;
-                
-                if (Math.abs(ndx) > Math.abs(ndy)) {
-                    enemy.direction = { x: ndx > 0 ? 1 : -1, y: 0 };
-                } else {
-                    enemy.direction = { x: 0, y: ndy > 0 ? 1 : -1 };
-                }
-                
-                if (Math.random() < 0.3) {
-                    const nearbyTiles = getNearbyPassableTiles(enemy.x, enemy.y);
-                    if (nearbyTiles.length > 0) {
-                        const randomTile = nearbyTiles[Math.floor(Math.random() * nearbyTiles.length)];
-                        enemy.x = randomTile.x * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
-                        enemy.y = randomTile.y * CONFIG.TILE_SIZE + CONFIG.TILE_SIZE / 2;
+            const speed = enemy.speed;
+
+            let newX = enemy.x + enemy.direction.x * speed;
+            let newY = enemy.y + enemy.direction.y * speed;
+
+            if (checkWallCollision(newX, newY, enemy.radius)) {
+                const directions = [
+                    { x: 1, y: 0 },
+                    { x: -1, y: 0 },
+                    { x: 0, y: 1 },
+                    { x: 0, y: -1 }
+                ];
+
+                let moved = false;
+                for (const dir of directions) {
+                    const testX = enemy.x + dir.x * speed;
+                    const testY = enemy.y + dir.y * speed;
+                    if (!checkWallCollision(testX, testY, enemy.radius)) {
+                        enemy.direction = dir;
+                        newX = testX;
+                        newY = testY;
+                        moved = true;
+                        break;
                     }
                 }
-            } else {
-                enemy.x += (dx / dist) * enemy.speed;
-                enemy.y += (dy / dist) * enemy.speed;
-            }
-        }
-        
-        function getNearbyPassableTiles(x, y) {
-            const tiles = [];
-            const col = Math.floor(x / CONFIG.TILE_SIZE);
-            const row = Math.floor(y / CONFIG.TILE_SIZE);
-            
-            const directions = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-            for (const [dx, dy] of directions) {
-                const newCol = col + dx;
-                const newRow = row + dy;
-                if (newRow >= 0 && newRow < maze.length && newCol >= 0 && newCol < maze[0].length && maze[newRow][newCol] === 0) {
-                    tiles.push({ x: newCol, y: newRow });
+
+                if (!moved) {
+                    enemy.direction.x *= -1;
+                    enemy.direction.y *= -1;
+                    newX = enemy.x + enemy.direction.x * speed;
+                    newY = enemy.y + enemy.direction.y * speed;
                 }
             }
-            return tiles;
-        }
 
+            enemy.x = newX;
+            enemy.y = newY;
+        }
+        
         // ==================== 碰撞检测 ====================
         function collectBeans() {
             for (const bean of beans) {
@@ -412,30 +391,26 @@
         }
 
         function resetGame() {
+            if (isResetting) return;
+            isResetting = true;
+
             document.getElementById('gameOverOverlay').classList.add('hidden');
             document.getElementById('winOverlay').classList.add('hidden');
-            
-            updateScoreDisplay();
+
             score = 0;
-            
+            updateScoreDisplay();
+
             spawnBeans();
-            
-            if (gameState === 'gameover') {
-                const ghostPlayer = createPlayer();
-                ghostPlayer.x = player.x;
-                ghostPlayer.y = player.y;
-                ghostPlayer.radius = player.radius * 0.7;
-                player = ghostPlayer;
-                
-                const ghostEnemy = createEnemy();
-                enemies.push(ghostEnemy);
-            } else {
-                player = createPlayer();
-                enemies = [createEnemy()];
-                initEnemyPatrol();
-            }
-            
+
+            player = createPlayer();
+            enemies = [createEnemy()];
+            initEnemyPatrol();
+
             gameState = 'playing';
+
+            setTimeout(() => {
+                isResetting = false;
+            }, 500);
         }
 
         function updateScoreDisplay() {
